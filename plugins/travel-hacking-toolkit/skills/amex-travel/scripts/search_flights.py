@@ -122,7 +122,7 @@ def wait_for_2fa_code(timeout=120):
     # Command hook: run a custom command that blocks until it has the code
     hook_cmd = os.environ.get("AMEX_2FA_COMMAND", "").strip()
     if hook_cmd:
-        print(f"Running 2FA command hook...", file=sys.stderr)
+        print("Running 2FA command hook...", file=sys.stderr)
         try:
             result = subprocess.run(
                 hook_cmd, shell=True, capture_output=True, text=True, timeout=timeout
@@ -437,9 +437,9 @@ def _fill_airport_field(page, selector, code):
     if not inp:
         # Try broader selectors
         for alt in [
-            f'input[placeholder*="airport"]',
-            f'input[placeholder*="city"]',
-            f'input[aria-label*="airport"]',
+            'input[placeholder*="airport"]',
+            'input[placeholder*="city"]',
+            'input[aria-label*="airport"]',
         ]:
             inp = page.query_selector(alt)
             if inp:
@@ -1387,8 +1387,6 @@ def parse_flights(app_data):
     """Parse flight results from appData into clean structure."""
     fs = app_data.get("flightSearch", {})
     itins = fs.get("itineraries", [])
-    airports = fs.get("airports", {})
-    airlines = fs.get("airlines", {})
 
     flights = []
     for it in itins:
@@ -1685,7 +1683,7 @@ def _parse_hotels_from_saved(data):
     # Method 3: Full page text
     full_text = data.get("text", "")
     if full_text and "per night" in full_text.lower():
-        print(f"  Falling back to full page text parsing...", file=sys.stderr)
+        print("  Falling back to full page text parsing...", file=sys.stderr)
         return _parse_hotels_from_text(full_text)
 
     return []
@@ -1730,7 +1728,7 @@ def _parse_offer_card_text(card_data):
     else:
         text = card_data
 
-    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
     if not lines and not hotel:
         return hotel
 
@@ -1794,15 +1792,15 @@ def _parse_offer_card_text(card_data):
     if ta_reviews:
         hotel["tripadvisor_reviews"] = int(ta_reviews.group(1).replace(",", ""))
 
-    # Per night price: first $XXX.XX pattern
-    price_match = re.search(r"\$([\d,]+\.\d{2})\s*\n\s*average room per night", text)
+    # Per night price: first $XXX.XX pattern (with optional .XX)
+    price_match = re.search(r"\$([\d,]+(?:\.\d{2})?)\s*\n\s*average room per night", text)
     if not price_match:
-        price_match = re.search(r"\$([\d,]+\.\d{2})\s*\n\s*Avg room", text)
+        price_match = re.search(r"\$([\d,]+(?:\.\d{2})?)\s*\n\s*Avg room", text)
     if price_match:
         hotel["price_per_night"] = float(price_match.group(1).replace(",", ""))
 
     # Total price
-    total_match = re.search(r"\$([\d,]+\.\d{2})\s*\n\s*Total price", text)
+    total_match = re.search(r"\$([\d,]+(?:\.\d{2})?)\s*\n\s*Total price", text)
     if total_match:
         hotel["total_price"] = float(total_match.group(1).replace(",", ""))
 
@@ -1812,7 +1810,7 @@ def _parse_offer_card_text(card_data):
         hotel["points"] = int(points_match.group(1).replace(",", ""))
 
     # Old price (sale)
-    old_match = re.search(r"was\s*\n\s*\$([\d,]+\.\d{2})", text)
+    old_match = re.search(r"was\s*\n\s*\$([\d,]+(?:\.\d{2})?)", text)
     if old_match:
         hotel["old_price_per_night"] = float(old_match.group(1).replace(",", ""))
 
@@ -1940,7 +1938,7 @@ def _parse_hotels_from_text(text):
     for block in blocks:
         if not block.strip():
             continue
-        hotel = _parse_hotel_card_text(block)
+        hotel = _parse_offer_card_text(block)
         if hotel.get("name") and (hotel.get("price_usd") or hotel.get("_has_pricing")):
             hotels.append(hotel)
 
@@ -1991,11 +1989,11 @@ def _dump_hotel_diagnostics(data):
     # Show hotel card samples
     cards = data.get("hotel_cards", [])
     if cards:
-        print(f"\n  First 3 hotel-card elements:", file=sys.stderr)
+        print("\n  First 3 hotel-card elements:", file=sys.stderr)
         for card in cards[:3]:
             print(f"    testid={card.get('testid')}", file=sys.stderr)
             print(f"    text={card.get('text', '')[:200]}", file=sys.stderr)
-            print(f"    ---", file=sys.stderr)
+            print("    ---", file=sys.stderr)
 
     # Show hotels-list info
     hl = data.get("hotels_list")
