@@ -1819,10 +1819,30 @@ def _parse_offer_card_text(card_data):
     # Benefits (for FHR/THC): look for USD$XXX or $XXX Credit lines
     if hotel.get("is_fhr") or hotel.get("is_thc"):
         benefits = []
-        for line in lines:
+        for i, line in enumerate(lines):
             ll = line.lower().strip()
+
+            # Look ahead to avoid prices that are followed by labels (they are not benefits)
+            is_price_label = False
+            if i + 1 < len(lines):
+                next_ll = lines[i + 1].lower().strip()
+                if any(
+                    kw in next_ll
+                    for kw in [
+                        "total price",
+                        "avg room",
+                        "average room",
+                        "membership rewards",
+                    ]
+                ):
+                    is_price_label = True
+
             # Benefit lines typically start with USD$, $XXX Credit, or describe a perk
-            if re.match(r"^usd\$\d+", ll) or re.match(r"^\$\d+.*credit", ll):
+            if (
+                re.match(r"^(usd\s*)?\$\d+", ll)
+                or re.match(r"^\d+\s*usd", ll)
+                or "credit" in ll
+            ) and not is_price_label:
                 benefits.append(line.strip())
             elif any(
                 kw in ll
@@ -1833,9 +1853,9 @@ def _parse_offer_card_text(card_data):
                     "late checkout",
                     "early check-in",
                     "welcome amenity",
-                    "property credit",
                     "food and beverage",
-                    "spa credit",
+                    "wi-fi",
+                    "internet",
                 ]
             ):
                 benefits.append(line.strip())
