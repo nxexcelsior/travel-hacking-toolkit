@@ -30,6 +30,7 @@ from taw_common import (
     login,
     unescape,
     fill_autocomplete,
+    AutocompleteSelectors,
     fmt_date_taw,
     to_int,
     to_float,
@@ -57,7 +58,9 @@ def search_hotels(page, city, checkin, checkout, rooms, adults, children, debug=
 
     # Fill destination via autocomplete (populates lat/lng hidden fields)
     if not fill_autocomplete(
-        page, "#place_name", "#place_lat", "#place_lng", city,
+        page,
+        AutocompleteSelectors(input_sel="#place_name", lat_sel="#place_lat", lng_sel="#place_lng"),
+        city,
         debug=debug, label="hotel destination",
     ):
         log("ERROR: could not select destination after retries")

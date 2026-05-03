@@ -24,6 +24,7 @@ import sys
 import tempfile
 import shutil
 from pathlib import Path
+from dataclasses import dataclass
 from patchright.sync_api import sync_playwright, TimeoutError as PwTimeout
 
 from taw_common import (
@@ -33,7 +34,6 @@ from taw_common import (
     dump_html,
     login,
     unescape,
-    fill_autocomplete,
     fmt_date_taw,
     to_int,
     to_float,
@@ -66,7 +66,8 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
     #   #origin_search_value (the canonical place string)
     #   #origin_lat_lng (lat,lng pair)
     if not _fill_car_autocomplete(
-        page, "#pickup_location", "#origin_search_value", "#origin_lat_lng",
+        page,
+        CarAutocompleteSelectors(input_sel="#pickup_location", value_target_sel="#origin_search_value", latlng_target_sel="#origin_lat_lng"),
         pickup, debug=debug, label="car pickup",
     ):
         log("ERROR: could not select pickup location after retries")
@@ -77,8 +78,9 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
     if dropoff:
         log(f"setting dropoff: {dropoff}")
         if not _fill_car_autocomplete(
-            page, "#dropoff_location", "#destination_search_value",
-            "#destination_lat_lng", dropoff, debug=debug, label="car dropoff",
+            page,
+            CarAutocompleteSelectors(input_sel="#dropoff_location", value_target_sel="#destination_search_value", latlng_target_sel="#destination_lat_lng"),
+            dropoff, debug=debug, label="car dropoff",
         ):
             log("WARNING: dropoff selection failed; falling back to same as pickup")
         else:
@@ -171,13 +173,20 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
     return page.content()
 
 
-def _fill_car_autocomplete(page, input_sel, value_target_sel, latlng_target_sel,
+@dataclass
+class CarAutocompleteSelectors:
+    input_sel: str
+    value_target_sel: str
+    latlng_target_sel: str
+
+
+def _fill_car_autocomplete(page, selectors: CarAutocompleteSelectors,
                            query, debug=False, label="car_loc"):
     """Type into a rental-car location input and select a suggestion.
 
     The car autocomplete widget writes to two hidden targets:
-    - `value_target_sel` (e.g. #origin_search_value): canonical place value
-    - `latlng_target_sel` (e.g. #origin_lat_lng): "lat,lng" pair
+    - `selectors.value_target_sel` (e.g. #origin_search_value): canonical place value
+    - `selectors.latlng_target_sel` (e.g. #origin_lat_lng): "lat,lng" pair
 
     Empirically, lat/lng populates reliably but `value_target_sel` does NOT
     populate via the widget callback. The car backend needs a 3-letter
@@ -193,8 +202,8 @@ def _fill_car_autocomplete(page, input_sel, value_target_sel, latlng_target_sel,
     iata_re = re.compile(r"\(([A-Z]{3})\)")
 
     for attempt in range(1, 4):
-        log(f"{label} attempt {attempt}: typing '{query}' into {input_sel}")
-        place = page.locator(input_sel)
+        log(f"{label} attempt {attempt}: typing '{query}' into {selectors.input_sel}")
+        place = page.locator(selectors.input_sel)
         place.click(timeout=3000)
 
         page.evaluate(
@@ -210,7 +219,7 @@ def _fill_car_autocomplete(page, input_sel, value_target_sel, latlng_target_sel,
                 clear(valSel);
                 clear(llSel);
             }""",
-            [input_sel, value_target_sel, latlng_target_sel],
+            [selectors.input_sel, selectors.value_target_sel, selectors.latlng_target_sel],
         )
         page.wait_for_timeout(500)
 
@@ -276,17 +285,17 @@ def _fill_car_autocomplete(page, input_sel, value_target_sel, latlng_target_sel,
                     const ll = document.querySelector(llSel)?.value || '';
                     return ll !== '';
                 }""",
-                arg=[latlng_target_sel],
+                arg=[selectors.latlng_target_sel],
                 timeout=8000,
             )
         except PwTimeout:
             log(f"{label}: latlng didn't populate within 8s")
 
         ll = page.evaluate(
-            f"() => document.querySelector('{latlng_target_sel}')?.value || ''"
+            f"() => document.querySelector('{selectors.latlng_target_sel}')?.value || ''"
         )
         visible_text = page.evaluate(
-            f"() => document.querySelector('{input_sel}')?.value || ''"
+            f"() => document.querySelector('{selectors.input_sel}')?.value || ''"
         )
         log(f"{label}: visible={visible_text!r} latlng={ll!r}")
 
@@ -307,7 +316,7 @@ def _fill_car_autocomplete(page, input_sel, value_target_sel, latlng_target_sel,
                         el.dispatchEvent(new Event('change', {bubbles: true}));
                     }
                 }""",
-                [value_target_sel, target_value],
+                [selectors.value_target_sel, target_value],
             )
             log(f"{label}: set value_target={target_value!r}")
             return True
