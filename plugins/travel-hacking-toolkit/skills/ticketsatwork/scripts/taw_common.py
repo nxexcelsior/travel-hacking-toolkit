@@ -7,9 +7,17 @@ jQuery UI + ElasticSearch autocomplete widget for location selection.
 
 import html
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from patchright.sync_api import sync_playwright, TimeoutError as PwTimeout
+from patchright.sync_api import TimeoutError as PwTimeout
+
+
+@dataclass
+class AutocompleteSelectors:
+    input_sel: str
+    lat_sel: str
+    lng_sel: str
 
 
 def unescape(text):
@@ -127,7 +135,7 @@ def login(page, user, password, debug=False):
     return True
 
 
-def fill_autocomplete(page, input_selector, lat_selector, lng_selector, query,
+def fill_autocomplete(page, selectors: AutocompleteSelectors, query,
                      attempts=3, debug=False, label="autocomplete"):
     """Type into a TaW jQuery UI autocomplete input and click the first
     suggestion. Verifies that the associated lat/lng hidden fields populate.
@@ -139,8 +147,8 @@ def fill_autocomplete(page, input_selector, lat_selector, lng_selector, query,
     to populate before considering it a failure.
     """
     for attempt in range(1, attempts + 1):
-        log(f"{label} attempt {attempt}: typing '{query}' into {input_selector}")
-        place = page.locator(input_selector)
+        log(f"{label} attempt {attempt}: typing '{query}' into {selectors.input_sel}")
+        place = page.locator(selectors.input_sel)
         place.click(timeout=3000)
 
         # Clear field and any prior lat/lng state via JS
@@ -157,7 +165,7 @@ def fill_autocomplete(page, input_selector, lat_selector, lng_selector, query,
                 clear(latSel);
                 clear(lngSel);
             }""",
-            [input_selector, lat_selector, lng_selector],
+            [selectors.input_sel, selectors.lat_sel, selectors.lng_sel],
         )
         page.wait_for_timeout(500)
 
@@ -187,17 +195,17 @@ def fill_autocomplete(page, input_selector, lat_selector, lng_selector, query,
                     const lng = document.querySelector(lngSel)?.value || '';
                     return lat !== '' && lng !== '';
                 }""",
-                arg=[lat_selector, lng_selector],
+                arg=[selectors.lat_sel, selectors.lng_sel],
                 timeout=8000,
             )
         except PwTimeout:
             log(f"{label}: lat/lng didn't populate within 8s")
 
         lat = page.evaluate(
-            f"() => document.querySelector('{lat_selector}')?.value || ''"
+            f"() => document.querySelector('{selectors.lat_sel}')?.value || ''"
         )
         lng = page.evaluate(
-            f"() => document.querySelector('{lng_selector}')?.value || ''"
+            f"() => document.querySelector('{selectors.lng_sel}')?.value || ''"
         )
         log(f"{label}: lat={lat!r} lng={lng!r}")
         if lat and lng:
