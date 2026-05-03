@@ -17,14 +17,11 @@ import json
 import os
 import sys
 import time
-from pathlib import Path
 
 # Reuse login logic from main script
 from search_flights import (
     get_cookie_path,
     get_profile_dir,
-    inject_cookies,
-    is_logged_in,
     login,
     save_cookies,
 )
