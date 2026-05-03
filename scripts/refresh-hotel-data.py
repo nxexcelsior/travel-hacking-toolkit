@@ -25,8 +25,6 @@ Usage:
   python3 scripts/refresh-hotel-data.py --dry-run  # show counts, write nothing
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -267,11 +265,11 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="show counts but do not write files")
     args = ap.parse_args()
 
-    print(f"Fetching FHR/THC KML...", flush=True)
+    print("Fetching FHR/THC KML...", flush=True)
     fhr_thc_xml = fetch(FHR_THC_URL)
     print(f"  ok ({len(fhr_thc_xml)} bytes)")
 
-    print(f"Fetching Chase Edit KML...", flush=True)
+    print("Fetching Chase Edit KML...", flush=True)
     chase_xml = fetch(CHASE_URL)
     print(f"  ok ({len(chase_xml)} bytes)")
 
@@ -293,7 +291,7 @@ def main() -> int:
     if args.dry_run:
         print("(dry-run, no files written)")
     else:
-        print(f"Wrote: data/fhr-properties.json, data/thc-properties.json, data/chase-edit-properties.json")
+        print("Wrote: data/fhr-properties.json, data/thc-properties.json, data/chase-edit-properties.json")
     return 0
 
 
