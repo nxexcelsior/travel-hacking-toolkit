@@ -1887,10 +1887,10 @@ def _parse_offer_card_text(card_data):
             pass
 
     # Points: look for X,XXX pts or X,XXX points
-    points_match = re.search(r"([\d,]+)\s*(?:pts|points)", text, re.IGNORECASE)
-    if points_match:
+    points_matches = re.findall(r"([\d,]+)\s*(?:pts|points)", text, re.IGNORECASE)
+    if points_matches:
         try:
-            hotel["points"] = int(points_match.group(1).replace(",", ""))
+            hotel["points"] = max(int(m.replace(",", "")) for m in points_matches)
         except ValueError:
             pass
 
