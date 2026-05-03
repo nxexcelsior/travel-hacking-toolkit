@@ -31,6 +31,7 @@ Environment:
 
 import argparse
 import json
+import logging
 import os
 import re
 import subprocess
@@ -38,6 +39,8 @@ import sys
 import time
 from pathlib import Path
 
+
+logger = logging.getLogger(__name__)
 
 # Amex Travel URLs
 AMEX_LOGIN_URL = "https://www.americanexpress.com/en-us/account/login"
@@ -108,8 +111,8 @@ def is_logged_in(page):
             "search" in text or "flights" in text or "hotels" in text
         ):
             return True
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("Error checking login status: %s", e)
     return False
 
 
