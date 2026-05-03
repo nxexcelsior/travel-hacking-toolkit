@@ -493,7 +493,7 @@ def navigate_to_portal(page):
     # Verify we have the cxlPayload cookie (needed for API calls)
     cxl = extract_cxl_payload(page)
     if cxl:
-        print(f"Portal session established (cxlPayload found)", file=sys.stderr)
+        print("Portal session established (cxlPayload found)", file=sys.stderr)
     else:
         print(
             "WARNING: No cxlPayload cookie found. API calls may fail.", file=sys.stderr
@@ -628,13 +628,13 @@ def create_travel_session(page):
     }
 
     session_url = f"{SECURE_BASE}/session/create"
-    print(f"Creating travel session...", file=sys.stderr)
+    print("Creating travel session...", file=sys.stderr)
 
     result = api_fetch(page, session_url, "POST", session_body)
     if result:
         redir_token = result.get("redirectionToken", "")
         api_token = result.get("apiToken", "")
-        print(f"Travel session created", file=sys.stderr)
+        print("Travel session created", file=sys.stderr)
 
         # The apiToken is a JWT that becomes the new cxlPayload cookie.
         # Set it so travelsecure.chase.com can read the updated session.
@@ -1053,7 +1053,7 @@ def search_flights_api(
     if cnx_token:
         results_url += f"&cnxtoken={cnx_token}"
 
-    print(f"Navigating to results page...", file=sys.stderr)
+    print("Navigating to results page...", file=sys.stderr)
 
     # Ensure cxlPayload cookie is on .chase.com domain for travelsecure
     all_cookies = page.context.cookies()
@@ -1398,19 +1398,291 @@ def search_flights_api(
     return ssid, results
 
 
-def _parse_boost_cards(page):
-    """Parse Points Boost offers from the card carousel section text.
+def _flights_to_itineraries(flights):
+    if not flights:
+        return None
 
-    The boost section text (between "Points Boost" heading and "departure flights")
-    contains structured card data. Each card has:
-    - Date (e.g., "Aug 11")
-    - Departure/arrival times (verbose: "Departure time is 12:55 pm")
-    - Airline name
-    - Route with verbose labels ("SFO‐CDG")
-    - Duration and stops
-    - Fare class
-    - Cash price, boosted points, original (was) points
-    """
+    itineraries = []
+    for f in flights:
+        itin = {
+            "journeys": [
+                {
+                    "segments": [
+                        {
+                            "flight": {
+                                "marketingCarrier": {
+                                    "code": "",
+                                    "name": f.get("carrier_name", ""),
+                                },
+                                "operatingCarrier": {
+                                    "code": "",
+                                    "name": f.get("carrier_name", ""),
+                                },
+                                "departure": {
+                                    "airport": {"code": f.get("origin", "")},
+                                    "dateTime": f.get("depart_time", ""),
+                                },
+                                "arrival": {
+                                    "airport": {"code": f.get("destination", "")},
+                                    "dateTime": f.get("arrive_time", ""),
+                                },
+                                "durationInMinutes": 0,
+                                "flightNumber": "",
+                            }
+                        }
+                    ],
+                }
+            ],
+            "fareOptions": [
+                {
+                    "displayPrice": {
+                        "total": {
+                            "payable": {
+                                "options": {
+                                    "cashOnly": {"value": f.get("cash_price", 0)},
+                                    "pointsOnly": {
+                                        "value": f.get("points_price", 0),
+                                        "baseValue": f.get("base_points", 0),
+                                    },
+                                    "cashAndPoints": {
+                                        "cash": {"value": 0},
+                                        "points": {"value": 0},
+                                    },
+                                }
+                            }
+                        }
+                    },
+                    "fareFamily": {"name": f.get("brand", ""), "attributes": {}},
+                    "hasDynamicBurnOffer": True,
+                }
+            ],
+        }
+        itineraries.append(itin)
+
+    return {
+        "itineraries": itineraries,
+        "resultCount": len(itineraries),
+        "boost_source": "cards",
+    }
+
+def _parse_verbose_boost_cards(section):
+    """Parse Points Boost offers from the verbose text layout."""
+    if not section or "was" not in section:
+        return []
+
+    blocks = re.split(
+        r"\n(?=(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\n)",
+        section,
+    )
+
+    flights = []
+    known_carriers = [
+        "Air Canada",
+        "Air France",
+        "United Airlines",
+        "Delta Air Lines",
+        "Lufthansa",
+        "American Airlines",
+        "British Airways",
+        "KLM",
+        "Swiss",
+        "Condor",
+        "WestJet",
+        "Turkish Airlines",
+        "Iberia",
+        "TAP",
+        "SAS",
+        "Finnair",
+        "Singapore Airlines",
+        "Brussels Airlines",
+    ]
+
+    for block in blocks:
+        if "was" not in block or "pts" not in block:
+            continue
+
+        lines = [line_str.strip() for line_str in block.split("\n") if line_str.strip()]
+        f = {"has_boost": True}
+
+        for line in lines:
+            if line.startswith("Departure location is") or line.startswith(
+                "Destination location is"
+            ):
+                continue
+
+            dep = re.match(
+                r"^(?:Departure time is\s+)?(\d{1,2}:\d{2}\s*[ap]m)",
+                line,
+                re.IGNORECASE,
+            )
+            if dep and "depart_time" not in f:
+                f["depart_time"] = dep.group(1)
+                continue
+
+            arr = re.match(
+                r"^(?:Destination time is\s+)?(\d{1,2}:\d{2}\s*[ap]m)$",
+                line,
+                re.IGNORECASE,
+            )
+            if arr and "depart_time" in f and "arrive_time" not in f:
+                f["arrive_time"] = arr.group(1)
+                continue
+
+            for carrier in known_carriers:
+                if line == carrier or carrier.lower() in line.lower():
+                    f["carrier_name"] = carrier
+                    break
+
+            route = re.search(r"([A-Z]{3})\s*[‐\-]\s*([A-Z]{3})", line)
+            if route:
+                f["origin"] = route.group(1)
+                f["destination"] = route.group(2)
+
+            dur = re.match(r"^(\d+h\s*\d+m)$", line)
+            if dur:
+                f["duration"] = dur.group(1)
+
+            if (
+                re.match(r"^\d+\s+stop", line, re.IGNORECASE)
+                or "nonstop" in line.lower()
+            ):
+                f["stops_text"] = line
+
+            cash = re.match(r"^\$([0-9,]+)", line)
+            if cash and "cash_price" not in f:
+                f["cash_price"] = float(cash.group(1).replace(",", ""))
+
+            pts = re.match(r"^([0-9,]+)\s*pts", line)
+            if pts and "points_price" not in f:
+                f["points_price"] = int(pts.group(1).replace(",", ""))
+
+            was = re.search(r"was\s+([0-9,]+)\s*pts", line)
+            if was:
+                f["base_points"] = int(was.group(1).replace(",", ""))
+
+            fare_kw = [
+                "business",
+                "economy",
+                "first",
+                "premium",
+                "promotional",
+                "restricted",
+                "flexi",
+                "lowest",
+            ]
+            if (
+                any(kw in line.lower() for kw in fare_kw)
+                and len(line) < 50
+                and "fare family" not in line.lower()
+            ):
+                f["brand"] = line
+
+        if f.get("points_price") and f.get("base_points"):
+            f["boost_savings_pct"] = round(
+                (1 - f["points_price"] / f["base_points"]) * 100, 1
+            )
+        if f.get("cash_price") and f.get("points_price"):
+            f["cpp"] = round(f["cash_price"] / f["points_price"] * 100, 2)
+
+        if f.get("points_price") and f.get("carrier_name"):
+            flights.append(f)
+
+    return flights
+
+
+def _parse_compact_boost_cards(cards_data):
+    """Parse Points Boost offers from compact card data list."""
+    if not cards_data:
+        return []
+
+    flights = []
+    for card in cards_data:
+        text = card.get("text", "")
+        lines = [line_str.strip() for line_str in text.split("\n") if line_str.strip()]
+
+        flight = {"has_boost": True}
+
+        for line in lines:
+            cash_match = re.search(r"\$([0-9,]+)", line)
+            if cash_match and "cash_price" not in flight:
+                flight["cash_price"] = float(cash_match.group(1).replace(",", ""))
+
+            pts_match = re.match(r"^([0-9,]+)\s*pts", line)
+            if pts_match:
+                flight["points_price"] = int(pts_match.group(1).replace(",", ""))
+
+            was_match = re.search(r"was\s+([0-9,]+)\s*pts", line)
+            if was_match:
+                flight["base_points"] = int(was_match.group(1).replace(",", ""))
+
+            time_match = re.match(
+                r"(\d{1,2}:\d{2}\s*[ap]m)\s*-\s*(\d{1,2}:\d{2}\s*[ap]m)", line
+            )
+            if time_match:
+                flight["depart_time"] = time_match.group(1)
+                flight["arrive_time"] = time_match.group(2)
+
+            route_match = re.search(
+                r"([A-Z]{3})\s*-\s*([A-Z]{3})\s*•\s*(\d+h\s*\d+m)\s*•\s*(.*?)$",
+                line,
+            )
+            if route_match:
+                flight["origin"] = route_match.group(1)
+                flight["destination"] = route_match.group(2)
+                flight["duration"] = route_match.group(3)
+                flight["stops_text"] = route_match.group(4).strip()
+
+            known_carriers = [
+                "Air Canada",
+                "Air France",
+                "United",
+                "Delta",
+                "Lufthansa",
+                "American",
+                "British Airways",
+                "KLM",
+                "Swiss",
+                "Condor",
+                "WestJet",
+                "Iberia",
+                "TAP",
+                "SAS",
+                "Finnair",
+                "LOT",
+            ]
+            for carrier in known_carriers:
+                if carrier.lower() in line.lower():
+                    flight["carrier_name"] = carrier
+                    break
+
+            if (
+                "business" in line.lower()
+                or "economy" in line.lower()
+                or "first" in line.lower()
+            ):
+                flight["brand"] = line
+
+        if flight.get("points_price") and flight.get("base_points"):
+            flight["boost_savings_pct"] = round(
+                (1 - flight["points_price"] / flight["base_points"]) * 100, 1
+            )
+
+        if flight.get("cash_price") and flight.get("points_price"):
+            flight["cpp"] = round(
+                flight["cash_price"] / flight["points_price"] * 100, 2
+            )
+
+        if flight.get("points_price"):
+            flights.append(flight)
+
+    return flights
+
+
+def _parse_boost_cards(page, cards_data=None):
+    """Parse Points Boost offers from the card carousel section text."""
+    flights = []
+
+    # Try parsing verbose format from page evaluating
     try:
         section = page.evaluate("""
             (() => {
@@ -1422,401 +1694,40 @@ def _parse_boost_cards(page):
                 return body.substring(start, end);
             })()
         """)
+        flights = _parse_verbose_boost_cards(section)
+    except Exception as e:
+        print(f"  Boost card verbose parse error: {e}", file=sys.stderr)
 
-        if not section or "was" not in section:
-            return None
+    # Fallback to compact format using cards_data if no flights found
+    if not flights and cards_data:
+        try:
+            flights = _parse_compact_boost_cards(cards_data)
+        except Exception as e:
+            print(f"  Boost card compact parse error: {e}", file=sys.stderr)
 
-        # Split into individual card blocks.
-        # Each card ends with "was N pts" followed by "\xa0was N points".
-        # Split on the date line that starts each new card: "Aug 11", "Sep 02", etc.
-        blocks = re.split(
-            r"\n(?=(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\n)",
-            section,
+    if not flights:
+        return None
+
+    # Dedup by carrier + depart_time (carousel may repeat cards)
+    seen = set()
+    unique = []
+    for f in flights:
+        key = f"{f.get('carrier_name', '')}_{f.get('depart_time', '')}_{f.get('points_price', '')}"
+        if key not in seen:
+            seen.add(key)
+            unique.append(f)
+    flights = unique
+
+    print(f"  Parsed {len(flights)} unique boost offers", file=sys.stderr)
+    for f in flights:
+        print(
+            f"    {f.get('carrier_name', '?')}: ${f.get('cash_price', 0):,.0f} / "
+            f"{f.get('points_price', 0):,} pts (was {f.get('base_points', 0):,}) "
+            f"{f.get('boost_savings_pct', 0)}% off",
+            file=sys.stderr,
         )
 
-        flights = []
-        known_carriers = [
-            "Air Canada",
-            "Air France",
-            "United Airlines",
-            "Delta Air Lines",
-            "Lufthansa",
-            "American Airlines",
-            "British Airways",
-            "KLM",
-            "Swiss",
-            "Condor",
-            "WestJet",
-            "Turkish Airlines",
-            "Iberia",
-            "TAP",
-            "SAS",
-            "Finnair",
-            "Singapore Airlines",
-            "Brussels Airlines",
-        ]
-
-        for block in blocks:
-            if "was" not in block or "pts" not in block:
-                continue
-
-            lines = [l.strip() for l in block.split("\n") if l.strip()]
-            f = {"has_boost": True}
-
-            for line in lines:
-                # Skip verbose location labels
-                if line.startswith("Departure location is") or line.startswith(
-                    "Destination location is"
-                ):
-                    continue
-
-                # Departure time: "Departure time is 12:55 pm" or "12:55 pm ‐"
-                dep = re.match(
-                    r"^(?:Departure time is\s+)?(\d{1,2}:\d{2}\s*[ap]m)",
-                    line,
-                    re.IGNORECASE,
-                )
-                if dep and "depart_time" not in f:
-                    f["depart_time"] = dep.group(1)
-                    continue
-
-                # Arrival time: "Destination time is 06:05 pm" or "06:05 pm"
-                arr = re.match(
-                    r"^(?:Destination time is\s+)?(\d{1,2}:\d{2}\s*[ap]m)$",
-                    line,
-                    re.IGNORECASE,
-                )
-                if arr and "depart_time" in f and "arrive_time" not in f:
-                    f["arrive_time"] = arr.group(1)
-                    continue
-
-                # Carrier
-                for carrier in known_carriers:
-                    if line == carrier or carrier.lower() in line.lower():
-                        f["carrier_name"] = carrier
-                        break
-
-                # Route: "SFO‐CDG" (with Unicode dash)
-                route = re.search(r"([A-Z]{3})\s*[‐\-]\s*([A-Z]{3})", line)
-                if route:
-                    f["origin"] = route.group(1)
-                    f["destination"] = route.group(2)
-
-                # Duration: "20h 10m"
-                dur = re.match(r"^(\d+h\s*\d+m)$", line)
-                if dur:
-                    f["duration"] = dur.group(1)
-
-                # Stops
-                if (
-                    re.match(r"^\d+\s+stop", line, re.IGNORECASE)
-                    or "nonstop" in line.lower()
-                ):
-                    f["stops_text"] = line
-
-                # Cash price: "$5,045 or"
-                cash = re.match(r"^\$([0-9,]+)", line)
-                if cash and "cash_price" not in f:
-                    f["cash_price"] = float(cash.group(1).replace(",", ""))
-
-                # Boosted points: "252,206 pts"
-                pts = re.match(r"^([0-9,]+)\s*pts", line)
-                if pts and "points_price" not in f:
-                    f["points_price"] = int(pts.group(1).replace(",", ""))
-
-                # Original price: "was 504,413 pts"
-                was = re.search(r"was\s+([0-9,]+)\s*pts", line)
-                if was:
-                    f["base_points"] = int(was.group(1).replace(",", ""))
-
-                # Fare class
-                fare_kw = [
-                    "business",
-                    "economy",
-                    "first",
-                    "premium",
-                    "promotional",
-                    "restricted",
-                    "flexi",
-                    "lowest",
-                ]
-                if (
-                    any(kw in line.lower() for kw in fare_kw)
-                    and len(line) < 50
-                    and "fare family" not in line.lower()
-                ):
-                    f["brand"] = line
-
-            # Calculate savings and CPP
-            if f.get("points_price") and f.get("base_points"):
-                f["boost_savings_pct"] = round(
-                    (1 - f["points_price"] / f["base_points"]) * 100, 1
-                )
-            if f.get("cash_price") and f.get("points_price"):
-                f["cpp"] = round(f["cash_price"] / f["points_price"] * 100, 2)
-
-            if f.get("points_price") and f.get("carrier_name"):
-                flights.append(f)
-
-        if not flights:
-            return None
-
-        # Dedup by carrier + depart_time (carousel may repeat cards)
-        seen = set()
-        unique = []
-        for f in flights:
-            key = f"{f.get('carrier_name', '')}_{f.get('depart_time', '')}_{f.get('points_price', '')}"
-            if key not in seen:
-                seen.add(key)
-                unique.append(f)
-        flights = unique
-
-        print(f"  Parsed {len(flights)} unique boost offers", file=sys.stderr)
-        for f in flights:
-            print(
-                f"    {f.get('carrier_name', '?')}: ${f.get('cash_price', 0):,.0f} / "
-                f"{f.get('points_price', 0):,} pts (was {f.get('base_points', 0):,}) "
-                f"{f.get('boost_savings_pct', 0)}% off",
-                file=sys.stderr,
-            )
-
-        # Convert to standard itinerary format
-        itineraries = []
-        for f in flights:
-            itin = {
-                "journeys": [
-                    {
-                        "segments": [
-                            {
-                                "flight": {
-                                    "marketingCarrier": {
-                                        "code": "",
-                                        "name": f.get("carrier_name", ""),
-                                    },
-                                    "operatingCarrier": {
-                                        "code": "",
-                                        "name": f.get("carrier_name", ""),
-                                    },
-                                    "departure": {
-                                        "airport": {"code": f.get("origin", "")},
-                                        "dateTime": f.get("depart_time", ""),
-                                    },
-                                    "arrival": {
-                                        "airport": {"code": f.get("destination", "")},
-                                        "dateTime": f.get("arrive_time", ""),
-                                    },
-                                    "durationInMinutes": 0,
-                                    "flightNumber": "",
-                                }
-                            }
-                        ],
-                    }
-                ],
-                "fareOptions": [
-                    {
-                        "displayPrice": {
-                            "total": {
-                                "payable": {
-                                    "options": {
-                                        "cashOnly": {"value": f.get("cash_price", 0)},
-                                        "pointsOnly": {
-                                            "value": f.get("points_price", 0),
-                                            "baseValue": f.get("base_points", 0),
-                                        },
-                                        "cashAndPoints": {
-                                            "cash": {"value": 0},
-                                            "points": {"value": 0},
-                                        },
-                                    }
-                                }
-                            }
-                        },
-                        "fareFamily": {"name": f.get("brand", ""), "attributes": {}},
-                        "hasDynamicBurnOffer": True,
-                    }
-                ],
-            }
-            itineraries.append(itin)
-
-        return {
-            "itineraries": itineraries,
-            "resultCount": len(itineraries),
-            "boost_source": "cards",
-        }
-
-    except Exception as e:
-        print(f"  Boost card parse error: {e}", file=sys.stderr)
-        return None
-
-        # Debug: show first 3 card texts
-        for i, card in enumerate(cards_data[:3]):
-            print(f"  Card {i + 1}: {card.get('text', '')[:150]!r}", file=sys.stderr)
-
-        # Parse card text into structured data
-        # Format from screenshot: "Aug 11\n08:10 am - 10:20 am\nAir Canada\nSFO-CDG • 17h 10m • 1 stop...\nBusiness Lowest\n$5,416 or\n270,760 pts  was 541,519 pts"
-        flights = []
-        for card in cards_data:
-            text = card.get("text", "")
-            lines = [l.strip() for l in text.split("\n") if l.strip()]
-
-            flight = {"has_boost": True}
-
-            for line in lines:
-                # Cash price
-                cash_match = re.search(r"\$([0-9,]+)", line)
-                if cash_match and "cash_price" not in flight:
-                    flight["cash_price"] = float(cash_match.group(1).replace(",", ""))
-
-                # Boosted points price (the discounted one)
-                pts_match = re.match(r"^([0-9,]+)\s*pts", line)
-                if pts_match:
-                    flight["points_price"] = int(pts_match.group(1).replace(",", ""))
-
-                # Original (was) price
-                was_match = re.search(r"was\s+([0-9,]+)\s*pts", line)
-                if was_match:
-                    flight["base_points"] = int(was_match.group(1).replace(",", ""))
-
-                # Time range
-                time_match = re.match(
-                    r"(\d{1,2}:\d{2}\s*[ap]m)\s*-\s*(\d{1,2}:\d{2}\s*[ap]m)", line
-                )
-                if time_match:
-                    flight["depart_time"] = time_match.group(1)
-                    flight["arrive_time"] = time_match.group(2)
-
-                # Route and stops
-                route_match = re.search(
-                    r"([A-Z]{3})\s*-\s*([A-Z]{3})\s*•\s*(\d+h\s*\d+m)\s*•\s*(.*?)$",
-                    line,
-                )
-                if route_match:
-                    flight["origin"] = route_match.group(1)
-                    flight["destination"] = route_match.group(2)
-                    flight["duration"] = route_match.group(3)
-                    flight["stops_text"] = route_match.group(4).strip()
-
-                # Carrier
-                known_carriers = [
-                    "Air Canada",
-                    "Air France",
-                    "United",
-                    "Delta",
-                    "Lufthansa",
-                    "American",
-                    "British Airways",
-                    "KLM",
-                    "Swiss",
-                    "Condor",
-                    "WestJet",
-                    "Iberia",
-                    "TAP",
-                    "SAS",
-                    "Finnair",
-                    "LOT",
-                ]
-                for carrier in known_carriers:
-                    if carrier.lower() in line.lower():
-                        flight["carrier_name"] = carrier
-                        break
-
-                # Fare class
-                if (
-                    "business" in line.lower()
-                    or "economy" in line.lower()
-                    or "first" in line.lower()
-                ):
-                    flight["brand"] = line
-
-            # Calculate boost savings
-            if flight.get("points_price") and flight.get("base_points"):
-                savings_pct = round(
-                    (1 - flight["points_price"] / flight["base_points"]) * 100, 1
-                )
-                flight["boost_savings_pct"] = savings_pct
-
-            # Calculate CPP
-            if flight.get("cash_price") and flight.get("points_price"):
-                flight["cpp"] = round(
-                    flight["cash_price"] / flight["points_price"] * 100, 2
-                )
-
-            if flight.get("points_price"):
-                flights.append(flight)
-
-        if not flights:
-            return None
-
-        # Convert to standard itinerary format
-        itineraries = []
-        for f in flights:
-            itin = {
-                "journeys": [
-                    {
-                        "segments": [
-                            {
-                                "flight": {
-                                    "marketingCarrier": {
-                                        "code": "",
-                                        "name": f.get("carrier_name", ""),
-                                    },
-                                    "operatingCarrier": {
-                                        "code": "",
-                                        "name": f.get("carrier_name", ""),
-                                    },
-                                    "departure": {
-                                        "airport": {"code": f.get("origin", "")},
-                                        "dateTime": f.get("depart_time", ""),
-                                    },
-                                    "arrival": {
-                                        "airport": {"code": f.get("destination", "")},
-                                        "dateTime": f.get("arrive_time", ""),
-                                    },
-                                    "durationInMinutes": 0,
-                                    "flightNumber": "",
-                                }
-                            }
-                        ],
-                    }
-                ],
-                "fareOptions": [
-                    {
-                        "displayPrice": {
-                            "total": {
-                                "payable": {
-                                    "options": {
-                                        "cashOnly": {"value": f.get("cash_price", 0)},
-                                        "pointsOnly": {
-                                            "value": f.get("points_price", 0),
-                                            "baseValue": f.get("base_points", 0),
-                                        },
-                                        "cashAndPoints": {
-                                            "cash": {"value": 0},
-                                            "points": {"value": 0},
-                                        },
-                                    }
-                                }
-                            }
-                        },
-                        "fareFamily": {
-                            "name": f.get("brand", ""),
-                            "attributes": {},
-                        },
-                        "hasDynamicBurnOffer": True,
-                    }
-                ],
-            }
-            itineraries.append(itin)
-
-        return {
-            "itineraries": itineraries,
-            "resultCount": len(itineraries),
-            "boost_source": "cards",
-        }
-
-    except Exception as e:
-        print(f"  Boost card parse error: {e}", file=sys.stderr)
-        return None
+    return _flights_to_itineraries(flights)
 
 
 def search_with_boost(page, ssid):
@@ -1968,7 +1879,7 @@ def search_with_boost(page, ssid):
                 "  Toggle not found, but extracting boost data from cards...",
                 file=sys.stderr,
             )
-            return _parse_boost_cards(page)
+            return _parse_boost_cards(page, boost_cards)
 
         # Last resort: screenshot for debugging
         ss = (
@@ -1989,7 +1900,7 @@ def search_with_boost(page, ssid):
     card_results = None
     if boost_cards:
         print("  Extracting boost data from visible cards...", file=sys.stderr)
-        card_results = _parse_boost_cards(page)
+        card_results = _parse_boost_cards(page, boost_cards)
         # If we can't click the toggle, cards are all we have
         if not boost_el:
             return card_results
@@ -2287,7 +2198,7 @@ def search_hotels_api(
     if cnx_token:
         results_url += f"&cnxtoken={cnx_token}"
 
-    print(f"Navigating to hotel results...", file=sys.stderr)
+    print("Navigating to hotel results...", file=sys.stderr)
     page.goto(results_url, timeout=60000)
 
     # Step 5: Wait for initial hotel results (Chase fires 2 API calls)
@@ -3164,7 +3075,7 @@ def print_flight_table(flights, show_json=False):
         )
 
     # Summary
-    print(f"\n* = cheapest option")
+    print("\n* = cheapest option")
     if any(fo.get("has_boost") for f in flights for fo in f.get("fare_options", [])):
         print("BOOST = Points Boost active (dynamic, typically 1.5-2.0 cpp; pull actual quote)")
 
