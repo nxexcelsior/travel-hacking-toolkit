@@ -12,7 +12,6 @@ Usage:
 import argparse
 import json
 import re
-import sys
 import tempfile
 import shutil
 from patchright.sync_api import sync_playwright
