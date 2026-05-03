@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -125,7 +126,11 @@ def wait_for_2fa_code(timeout=120):
         print(f"Running 2FA command hook...", file=sys.stderr)
         try:
             result = subprocess.run(
-                hook_cmd, shell=True, capture_output=True, text=True, timeout=timeout
+                shlex.split(hook_cmd),
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
             code = result.stdout.strip()
             if code:

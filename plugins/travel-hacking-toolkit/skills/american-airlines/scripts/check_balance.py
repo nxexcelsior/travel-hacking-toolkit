@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -60,7 +61,11 @@ def wait_for_code(code_file, timeout=120):
         log("Running 2FA command hook...")
         try:
             result = subprocess.run(
-                hook_cmd, shell=True, capture_output=True, text=True, timeout=timeout
+                shlex.split(hook_cmd),
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
             code = result.stdout.strip()
             if code and len(code) == 6 and code.isdigit():
