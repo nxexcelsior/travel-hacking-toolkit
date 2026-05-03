@@ -23,6 +23,8 @@ import re
 import sys
 import tempfile
 import shutil
+from dataclasses import dataclass
+from typing import Optional
 from pathlib import Path
 from patchright.sync_api import sync_playwright, TimeoutError as PwTimeout
 
@@ -33,7 +35,6 @@ from taw_common import (
     dump_html,
     login,
     unescape,
-    fill_autocomplete,
     fmt_date_taw,
     to_int,
     to_float,
@@ -41,8 +42,19 @@ from taw_common import (
 )
 
 
-def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
-                dropoff_date, dropoff_time, age, debug=False):
+@dataclass
+class CarSearchRequest:
+    pickup: str
+    pickup_date: str
+    dropoff_date: str
+    pickup_time: str = "12:00"
+    dropoff_time: str = "12:00"
+    dropoff: Optional[str] = None
+    age: int = 30
+    debug: bool = False
+
+
+def search_cars(page, request: CarSearchRequest):
     """Run the rental car search. Returns raw HTML of the results page."""
     if "/tickets" not in page.url:
         page.goto(f"{HOMEPAGE}/tickets/", wait_until="domcontentloaded", timeout=30000)
@@ -58,7 +70,7 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
     except Exception as e:
         log(f"car tab click failed (may already be active): {e}")
 
-    shot(page, "cars_03_tab", debug)
+    shot(page, "cars_03_tab", request.debug)
 
     # Pickup location autocomplete. The widget writes the resolved place
     # info into hidden fields with `data-value-goes-to` / `data-lat-lng-goes-to`
@@ -67,18 +79,18 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
     #   #origin_lat_lng (lat,lng pair)
     if not _fill_car_autocomplete(
         page, "#pickup_location", "#origin_search_value", "#origin_lat_lng",
-        pickup, debug=debug, label="car pickup",
+        request.pickup, debug=request.debug, label="car pickup",
     ):
         log("ERROR: could not select pickup location after retries")
-        dump_html(page, "cars_05_no_pickup", debug)
+        dump_html(page, "cars_05_no_pickup", request.debug)
         return None
 
     # Dropoff (optional, defaults to pickup)
-    if dropoff:
-        log(f"setting dropoff: {dropoff}")
+    if request.dropoff:
+        log(f"setting dropoff: {request.dropoff}")
         if not _fill_car_autocomplete(
             page, "#dropoff_location", "#destination_search_value",
-            "#destination_lat_lng", dropoff, debug=debug, label="car dropoff",
+            "#destination_lat_lng", request.dropoff, debug=request.debug, label="car dropoff",
         ):
             log("WARNING: dropoff selection failed; falling back to same as pickup")
         else:
@@ -87,11 +99,11 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
             )
 
     # Dates and times via JS (inputs are readonly + datepicker driven)
-    pu_date = fmt_date_taw(pickup_date)
-    do_date = fmt_date_taw(dropoff_date)
+    pu_date = fmt_date_taw(request.pickup_date)
+    do_date = fmt_date_taw(request.dropoff_date)
     log(
-        f"setting pick_up_date={pu_date} {pickup_time}, "
-        f"drop_off_date={do_date} {dropoff_time}, age={age}"
+        f"setting pick_up_date={pu_date} {request.pickup_time}, "
+        f"drop_off_date={do_date} {request.dropoff_time}, age={request.age}"
     )
     page.evaluate(
         """([puDate, doDate, puTime, doTime, age]) => {
@@ -116,10 +128,10 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
             setSelect('#dropoff_time', doTime);
             setSelect('#rc_age', String(age));
         }""",
-        [pu_date, do_date, pickup_time, dropoff_time, age],
+        [pu_date, do_date, request.pickup_time, request.dropoff_time, request.age],
     )
 
-    shot(page, "cars_06_form_filled", debug)
+    shot(page, "cars_06_form_filled", request.debug)
 
     log("submitting car search...")
     submitted = page.evaluate(
@@ -165,8 +177,8 @@ def search_cars(page, pickup, dropoff, pickup_date, pickup_time,
         log("WARNING: car templates didn't fill within 60s")
 
     page.wait_for_timeout(4000)
-    shot(page, "cars_07_results", debug)
-    dump_html(page, "cars_07_results", debug)
+    shot(page, "cars_07_results", request.debug)
+    dump_html(page, "cars_07_results", request.debug)
 
     return page.content()
 
@@ -463,17 +475,17 @@ def main():
                 ctx.close()
                 sys.exit(2)
 
-            html = search_cars(
-                page,
+            request = CarSearchRequest(
                 pickup=args.pickup,
-                dropoff=args.dropoff,
                 pickup_date=args.pickup_date,
-                pickup_time=args.pickup_time,
                 dropoff_date=args.dropoff_date,
+                pickup_time=args.pickup_time,
                 dropoff_time=args.dropoff_time,
+                dropoff=args.dropoff,
                 age=args.age,
                 debug=args.debug,
             )
+            html = search_cars(page, request)
 
             if html is None:
                 log("car search failed; no results HTML")
