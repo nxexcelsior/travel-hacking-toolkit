@@ -7,9 +7,10 @@ jQuery UI + ElasticSearch autocomplete widget for location selection.
 
 import html
 import sys
+import os as _os
 from datetime import datetime
 from pathlib import Path
-from patchright.sync_api import sync_playwright, TimeoutError as PwTimeout
+from patchright.sync_api import TimeoutError as PwTimeout
 
 
 def unescape(text):
@@ -24,7 +25,6 @@ def unescape(text):
 HOMEPAGE = "https://www.ticketsatwork.com"
 # When running in Docker, the host typically mounts /output. Locally, fall
 # back to /tmp/taw_debug. The script picks /output if it's a writable dir.
-import os as _os
 if _os.path.isdir("/output") and _os.access("/output", _os.W_OK):
     DEBUG_DIR = Path("/output")
 else:
