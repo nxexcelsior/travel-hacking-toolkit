@@ -114,8 +114,11 @@ def dismiss_overlays(page):
         try:
             page.locator(selector).first.click(timeout=2000)
             page.wait_for_timeout(500)
-        except (PwTimeout, Exception):
-            pass
+        except PwTimeout:
+            continue
+        except Exception as e:
+            log(f"Error dismissing overlay with selector {selector}: {e}")
+            continue
 
 
 def do_login(page, username, password, debug=False):
@@ -301,7 +304,7 @@ def lookup_change(page, conf_number, first_name, last_name, debug=False):
     which only reads text.
     """
     change_url = "https://www.southwest.com/air/change/"
-    log(f"Navigating to change flight page...")
+    log("Navigating to change flight page...")
     page.goto(change_url, wait_until="networkidle", timeout=30000)
     page.wait_for_timeout(WAIT_SHORT)
     screenshot(page, "05_change_page", debug)
@@ -516,8 +519,11 @@ def select_all_legs(page, debug=False):
                     el.click(timeout=3000)
                     checked_count += 1
                     log(f"Clicked '{direction}' text element")
-            except (PwTimeout, Exception):
-                pass
+            except PwTimeout:
+                continue
+            except Exception as e:
+                log(f"Error clicking '{direction}' text element: {e}")
+                continue
 
     if checked_count == 0:
         log("WARNING: Could not select any flight legs.")
@@ -577,34 +583,6 @@ def extract_results(page, debug=False):
     text = get_text(page)
     url = page.url
     screenshot(page, "11_final_state", debug)
-
-    # Pattern: city pairs like "San Jose, CA to San Diego, CA"
-    city_pairs = re.findall(
-        r"([A-Z][a-z]+(?:\s[A-Z][a-z]+)*,\s*[A-Z]{2})\s+to\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)*,\s*[A-Z]{2})",
-        text,
-    )
-
-    # Pattern: airport codes like "SJC to SAN"
-    airport_pairs = re.findall(r"\b([A-Z]{3})\s+to\s+([A-Z]{3})\b", text)
-
-    # Pattern: dates
-    dates = re.findall(
-        r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+\d{1,2},?\s*\d{0,4}",
-        text,
-    )
-
-    # Pattern: points prices "23,500 Points" or similar
-    points_prices = re.findall(r"([\d,]+)\s*(?:Points|points|pts)", text)
-
-    # Pattern: dollar amounts
-    dollar_amounts = re.findall(r"\$[\d,.]+", text)
-
-    # Pattern: "credit" or "difference" amounts
-    credits = re.findall(
-        r"(?:credit|difference|saving|refund).*?([\d,]+\s*(?:Points|points|\$[\d,.]+))",
-        text,
-        re.I,
-    )
 
     # Parse individual flight blocks from the change page.
     #
@@ -942,7 +920,7 @@ def list_upcoming_trips(as_json=False, debug=False):
     if as_json:
         print(json.dumps(result, indent=2))
     else:
-        print(f"\nUpcoming Southwest Trips")
+        print("\nUpcoming Southwest Trips")
         print("=" * 40)
         if trips:
             for t in trips:
@@ -1079,7 +1057,7 @@ def check_change(conf_number, first_name, last_name, as_json=False, debug=False)
         print(f"\nTotal flights checked: {len(flights)}")
 
         if debug:
-            print(f"\nAll flights:")
+            print("\nAll flights:")
             for f in flights:
                 num = f"#{f.get('flight_number', '?')}"
                 dep = f.get("depart_time", "?")
