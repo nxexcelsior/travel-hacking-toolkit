@@ -493,7 +493,7 @@ def navigate_to_portal(page):
     # Verify we have the cxlPayload cookie (needed for API calls)
     cxl = extract_cxl_payload(page)
     if cxl:
-        print(f"Portal session established (cxlPayload found)", file=sys.stderr)
+        print("Portal session established (cxlPayload found)", file=sys.stderr)
     else:
         print(
             "WARNING: No cxlPayload cookie found. API calls may fail.", file=sys.stderr
@@ -628,13 +628,12 @@ def create_travel_session(page):
     }
 
     session_url = f"{SECURE_BASE}/session/create"
-    print(f"Creating travel session...", file=sys.stderr)
+    print("Creating travel session...", file=sys.stderr)
 
     result = api_fetch(page, session_url, "POST", session_body)
     if result:
-        redir_token = result.get("redirectionToken", "")
         api_token = result.get("apiToken", "")
-        print(f"Travel session created", file=sys.stderr)
+        print("Travel session created", file=sys.stderr)
 
         # The apiToken is a JWT that becomes the new cxlPayload cookie.
         # Set it so travelsecure.chase.com can read the updated session.
@@ -671,8 +670,8 @@ def get_ur_balance(page):
             # Return the largest number (likely the balance, not a price)
             balances = [int(m.replace(",", "")) for m in matches]
             return max(balances)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"Error getting UR balance: {e}", file=sys.stderr)
     return None
 
 
@@ -1053,7 +1052,7 @@ def search_flights_api(
     if cnx_token:
         results_url += f"&cnxtoken={cnx_token}"
 
-    print(f"Navigating to results page...", file=sys.stderr)
+    print("Navigating to results page...", file=sys.stderr)
 
     # Ensure cxlPayload cookie is on .chase.com domain for travelsecure
     all_cookies = page.context.cookies()
@@ -1132,8 +1131,8 @@ def search_flights_api(
                         f"  Page has content but no API response yet... ({(i + 1) * 2}s)",
                         file=sys.stderr,
                     )
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Error reading page text: {e}", file=sys.stderr)
 
         if i % 5 == 4:
             print(f"  Still loading... ({(i + 1) * 2}s)", file=sys.stderr)
@@ -1192,8 +1191,8 @@ def search_flights_api(
             try:
                 page.screenshot(path=ss, full_page=True)
                 print(f"Debug screenshot: {ss}", file=sys.stderr)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"Failed to save debug screenshot: {e}", file=sys.stderr)
         return ssid, results
 
     # Step 7: Paginate to get all results.
@@ -1236,8 +1235,8 @@ def search_flights_api(
                     return false;
                 })()
             """)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Error clicking 'Show more' button via JS: {e}", file=sys.stderr)
 
         if not clicked:
             # Fallback: regular selectors
@@ -1460,7 +1459,7 @@ def _parse_boost_cards(page):
             if "was" not in block or "pts" not in block:
                 continue
 
-            lines = [l.strip() for l in block.split("\n") if l.strip()]
+            lines = [line_part.strip() for line_part in block.split("\n") if line_part.strip()]
             f = {"has_boost": True}
 
             for line in lines:
@@ -1657,7 +1656,7 @@ def _parse_boost_cards(page):
         flights = []
         for card in cards_data:
             text = card.get("text", "")
-            lines = [l.strip() for l in text.split("\n") if l.strip()]
+            lines = [line_part.strip() for line_part in text.split("\n") if line_part.strip()]
 
             flight = {"has_boost": True}
 
@@ -1863,8 +1862,8 @@ def search_with_boost(page, ssid):
                     break
             else:
                 break
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  Error scrolling boost carousel: {e}", file=sys.stderr)
 
     try:
         boost_section_text = page.evaluate("""
@@ -1904,8 +1903,8 @@ def search_with_boost(page, ssid):
                 print(
                     f"  Found {len(boost_cards)} Points Boost offers", file=sys.stderr
                 )
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  Error parsing boost section text: {e}", file=sys.stderr)
 
     # The toggle is a custom web component <orxe-toggle> with shadow DOM.
     # Outer: <orxe-toggle class="points-offer" orxe-id="resultHeaderContainer--radarFlight-toggle">
@@ -1932,8 +1931,8 @@ def search_with_boost(page, ssid):
                 f"  Found boost toggle in shadow DOM (currently: {found.get('checked', '?')})",
                 file=sys.stderr,
             )
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  Error finding boost toggle via JS: {e}", file=sys.stderr)
 
     # Method 2: Fallback CSS selectors (in case shadow DOM structure changes)
     if not boost_el:
@@ -1981,8 +1980,8 @@ def search_with_boost(page, ssid):
             print(
                 f"  Boost on page but can't interact. Screenshot: {ss}", file=sys.stderr
             )
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Failed to save boost debug screenshot: {e}", file=sys.stderr)
         return None
 
     # If we have boost cards already, parse them as fallback data
@@ -2006,8 +2005,8 @@ def search_with_boost(page, ssid):
                     data = json.loads(body)
                     boost_responses.append(data)
                     print(f"  Captured boost results ({len(body)}b)", file=sys.stderr)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  Error parsing boost response: {e}", file=sys.stderr)
 
     page.on("response", on_boost_response)
 
@@ -2287,7 +2286,7 @@ def search_hotels_api(
     if cnx_token:
         results_url += f"&cnxtoken={cnx_token}"
 
-    print(f"Navigating to hotel results...", file=sys.stderr)
+    print("Navigating to hotel results...", file=sys.stderr)
     page.goto(results_url, timeout=60000)
 
     # Step 5: Wait for initial hotel results (Chase fires 2 API calls)
@@ -2314,8 +2313,8 @@ def search_hotels_api(
         try:
             page.screenshot(path=ss, full_page=True)
             print(f"Debug screenshot: {ss}", file=sys.stderr)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"Failed to save hotel debug screenshot: {e}", file=sys.stderr)
         return None
 
     # Separate unfiltered vs filtered responses by pg.tr (total results)
@@ -2329,12 +2328,10 @@ def search_hotels_api(
     unfiltered_total = unfiltered.get("pg", {}).get("tr", len(unfiltered.get("h", [])))
 
     # If we have a filtered (Edit) response, it's the one with fewer total results
-    edit_response = None
     if len(sorted_responses) > 1:
         candidate = sorted_responses[-1]
         candidate_total = candidate.get("pg", {}).get("tr", 0)
         if candidate_total < unfiltered_total:
-            edit_response = candidate
             print(
                 f"Got {len(candidate.get('h', []))} Edit/Boost hotels, {unfiltered_total} total available",
                 file=sys.stderr,
@@ -2360,8 +2357,8 @@ def search_hotels_api(
             page_total = int(m.group(1))
             if page_total > total_count:
                 total_count = page_total
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  Error extracting total hotel count from page text: {e}", file=sys.stderr)
 
     # Step 6: Paginate via "Show more" button (same shadow DOM as flights)
     target = total_count
@@ -2398,8 +2395,8 @@ def search_hotels_api(
                     return false;
                 })()
             """)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Error clicking 'Show more' button via JS: {e}", file=sys.stderr)
 
         if not clicked:
             for sel in [
@@ -2871,7 +2868,6 @@ def scrape_results_from_page(page):
         for f in flights:
             cash = f.get("cash_price", 0)
             points = f.get("points_price", 0)
-            cpp = round(cash / points * 100, 2) if points > 0 and cash > 0 else 0
 
             itin = {
                 "journeys": [
@@ -3164,7 +3160,7 @@ def print_flight_table(flights, show_json=False):
         )
 
     # Summary
-    print(f"\n* = cheapest option")
+    print("\n* = cheapest option")
     if any(fo.get("has_boost") for f in flights for fo in f.get("fare_options", [])):
         print("BOOST = Points Boost active (dynamic, typically 1.5-2.0 cpp; pull actual quote)")
 
