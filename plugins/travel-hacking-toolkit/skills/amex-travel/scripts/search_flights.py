@@ -1816,12 +1816,12 @@ def _parse_offer_card_text(card_data):
     if old_match:
         hotel["old_price_per_night"] = float(old_match.group(1).replace(",", ""))
 
-    # Benefits (for FHR/THC): look for USD$XXX or $XXX Credit lines
+    # Benefits (for FHR/THC): look for USD$<amount> or $<amount> Credit lines
     if hotel.get("is_fhr") or hotel.get("is_thc"):
         benefits = []
         for line in lines:
             ll = line.lower().strip()
-            # Benefit lines typically start with USD$, $XXX Credit, or describe a perk
+            # Benefit lines typically start with USD$, $<amount> Credit, or describe a perk
             if re.match(r"^usd\$\d+", ll) or re.match(r"^\$\d+.*credit", ll):
                 benefits.append(line.strip())
             elif any(
