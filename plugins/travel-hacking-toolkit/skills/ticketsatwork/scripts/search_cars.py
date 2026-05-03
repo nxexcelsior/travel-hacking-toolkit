@@ -33,7 +33,6 @@ from taw_common import (
     dump_html,
     login,
     unescape,
-    fill_autocomplete,
     fmt_date_taw,
     to_int,
     to_float,
